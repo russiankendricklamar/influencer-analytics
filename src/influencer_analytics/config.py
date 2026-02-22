@@ -1,0 +1,58 @@
+from pathlib import Path
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        env_prefix="IA_",
+    )
+
+    # Database
+    db_host: str = "localhost"
+    db_port: int = 5432
+    db_name: str = "influencer_analytics"
+    db_user: str = "postgres"
+    db_password: str = ""
+
+    @property
+    def database_url(self) -> str:
+        return (
+            f"postgresql://{self.db_user}:{self.db_password}"
+            f"@{self.db_host}:{self.db_port}/{self.db_name}"
+        )
+
+    # Paths
+    project_root: Path = Field(
+        default_factory=lambda: Path(__file__).resolve().parent.parent.parent
+    )
+    media_dir: Path = Field(default_factory=lambda: Path("data/media"))
+    models_dir: Path = Field(default_factory=lambda: Path("models"))
+
+    # YouTube API
+    youtube_api_key: str = ""
+
+    # Instagram (optional credentials for Instagrapi)
+    ig_username: str = ""
+    ig_password: str = ""
+
+    # Collection settings (general)
+    max_posts_per_collection: int = 30
+    collection_delay_seconds: float = 3.0
+    pause_between_accounts_seconds: float = 15.0
+
+    # Instagram-specific (stricter limits)
+    ig_delay_seconds: float = 15.0
+    ig_max_posts: int = 12
+    ig_pause_between_accounts: float = 120.0
+
+    # ML settings
+    clip_model_name: str = "openai/clip-vit-base-patch32"
+    spacy_model: str = "en_core_web_sm"
+
+
+def get_settings() -> Settings:
+    return Settings()
