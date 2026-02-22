@@ -49,6 +49,9 @@ class Settings(BaseSettings):
     ig_max_posts: int = 12
     ig_pause_between_accounts: float = 120.0
 
+    # Instagram proxy (HTTP/HTTPS or SOCKS5 URL)
+    ig_proxy_url: str = ""
+
     # ML settings
     clip_model_name: str = "openai/clip-vit-base-patch32"
     spacy_model: str = "en_core_web_sm"

@@ -22,10 +22,10 @@ structlog = "^24.0"
 click = "^8.1"
 
 # Collectors
-instaloader = "^4.11"
 instagrapi = "^2.1"
 google-api-python-client = "^2.100"
 requests = "^2.31"
+yt-dlp = "^2025.1"
 
 # ML / NLP
 pandas = "^2.2"
@@ -54,6 +54,7 @@ apscheduler = "^3.10"
 
 # Utils
 joblib = "^1.3"
+curl-cffi = "^0.13"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8.0"

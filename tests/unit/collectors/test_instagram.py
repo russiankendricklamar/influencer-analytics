@@ -13,50 +13,51 @@ def settings() -> Settings:
 
 
 @pytest.fixture()
-def mock_profile() -> MagicMock:
-    profile = MagicMock()
-    profile.username = "lilmiquela"
-    profile.full_name = "Lil Miquela"
-    profile.followers = 2400000
-    profile.followees = 500
-    profile.mediacount = 1200
-    profile.biography = "19-year-old robot"
-    profile.profile_pic_url = "https://example.com/pic.jpg"
-    profile.is_verified = True
-    profile.is_business_account = True
-    profile.external_url = "https://lilmiquela.com"
-    return profile
+def mock_user() -> MagicMock:
+    user = MagicMock()
+    user.pk = "12345"
+    user.username = "lilmiquela"
+    user.full_name = "Lil Miquela"
+    user.follower_count = 2400000
+    user.following_count = 500
+    user.media_count = 1200
+    user.biography = "19-year-old robot"
+    user.profile_pic_url = "https://example.com/pic.jpg"
+    user.is_verified = True
+    user.is_business = True
+    user.external_url = "https://lilmiquela.com"
+    return user
 
 
 @pytest.fixture()
-def mock_post() -> MagicMock:
-    post = MagicMock()
-    post.mediaid = 12345
-    post.shortcode = "ABC123"
-    post.caption = "Living my best AI life #aimodel #fashion @brand"
-    post.is_video = False
-    post.typename = "GraphImage"
-    post.likes = 50000
-    post.comments = 1200
-    post.url = "https://example.com/photo.jpg"
-    post.date_utc = datetime(2024, 6, 15, 14, 30, 0, tzinfo=timezone.utc)
-    post.location = None
-    post.accessibility_caption = "Photo of a woman"
-    post.video_view_count = None
-    post.video_duration = None
-    post.video_url = None
-    return post
+def mock_image_media() -> MagicMock:
+    media = MagicMock()
+    media.pk = "12345"
+    media.code = "ABC123"
+    media.caption_text = "Living my best AI life #aimodel #fashion @brand"
+    media.media_type = 1
+    media.product_type = "feed"
+    media.like_count = 50000
+    media.comment_count = 1200
+    media.view_count = None
+    media.video_url = None
+    media.video_duration = None
+    media.thumbnail_url = "https://example.com/photo.jpg"
+    media.resources = []
+    media.taken_at = datetime(2024, 6, 15, 14, 30, 0, tzinfo=timezone.utc)
+    media.location = None
+    media.accessibility_caption = "Photo of a woman"
+    return media
 
 
-@patch("influencer_analytics.collectors.instagram.Profile")
-@patch("influencer_analytics.collectors.instagram.Instaloader")
+@patch("influencer_analytics.collectors.instagram.Client")
 def test_collect_account_info(
-    mock_loader_cls: MagicMock,
-    mock_profile_cls: MagicMock,
+    mock_client_cls: MagicMock,
     settings: Settings,
-    mock_profile: MagicMock,
+    mock_user: MagicMock,
 ) -> None:
-    mock_profile_cls.from_username.return_value = mock_profile
+    mock_client = mock_client_cls.return_value
+    mock_client.user_info_by_username.return_value = mock_user
 
     collector = InstagramCollector(settings)
     account = collector.collect_account_info("lilmiquela")
@@ -66,23 +67,20 @@ def test_collect_account_info(
     assert account.display_name == "Lil Miquela"
     assert account.follower_count == 2400000
     assert account.following_count == 500
+    assert account.post_count == 1200
     assert account.bio == "19-year-old robot"
     assert account.platform_metadata["is_verified"] is True
 
 
-@patch("influencer_analytics.collectors.instagram.time")
-@patch("influencer_analytics.collectors.instagram.Profile")
-@patch("influencer_analytics.collectors.instagram.Instaloader")
+@patch("influencer_analytics.collectors.instagram.Client")
 def test_collect_posts(
-    mock_loader_cls: MagicMock,
-    mock_profile_cls: MagicMock,
-    mock_time: MagicMock,
+    mock_client_cls: MagicMock,
     settings: Settings,
-    mock_profile: MagicMock,
-    mock_post: MagicMock,
+    mock_image_media: MagicMock,
 ) -> None:
-    mock_profile.get_posts.return_value = iter([mock_post])
-    mock_profile_cls.from_username.return_value = mock_profile
+    mock_client = mock_client_cls.return_value
+    mock_client.user_id_from_username.return_value = "12345"
+    mock_client.user_medias_gql.return_value = [mock_image_media]
 
     collector = InstagramCollector(settings)
     posts = collector.collect_posts("lilmiquela", max_posts=10)
@@ -101,78 +99,119 @@ def test_collect_posts(
     assert len(post.media_urls) == 1
 
 
-@patch("influencer_analytics.collectors.instagram.time")
-@patch("influencer_analytics.collectors.instagram.Profile")
-@patch("influencer_analytics.collectors.instagram.Instaloader")
+@patch("influencer_analytics.collectors.instagram.Client")
 def test_collect_video_post(
-    mock_loader_cls: MagicMock,
-    mock_profile_cls: MagicMock,
-    mock_time: MagicMock,
+    mock_client_cls: MagicMock,
     settings: Settings,
-    mock_profile: MagicMock,
 ) -> None:
-    video_post = MagicMock()
-    video_post.mediaid = 67890
-    video_post.shortcode = "VID456"
-    video_post.caption = "Check out this reel! #reels"
-    video_post.is_video = True
-    video_post.typename = "GraphVideo"
-    video_post.likes = 100000
-    video_post.comments = 3000
-    video_post.video_url = "https://example.com/video.mp4"
-    video_post.video_view_count = 500000
-    video_post.video_duration = 30
-    video_post.date_utc = datetime(2024, 6, 20, 10, 0, 0, tzinfo=timezone.utc)
-    video_post.location = None
-    video_post.accessibility_caption = None
-    video_post.url = "https://example.com/thumb.jpg"
+    video_media = MagicMock()
+    video_media.pk = "67890"
+    video_media.code = "VID456"
+    video_media.caption_text = "Check out this reel! #reels"
+    video_media.media_type = 2
+    video_media.product_type = "clips"
+    video_media.like_count = 100000
+    video_media.comment_count = 3000
+    video_media.view_count = 500000
+    video_media.video_url = "https://example.com/video.mp4"
+    video_media.video_duration = 30.0
+    video_media.thumbnail_url = "https://example.com/thumb.jpg"
+    video_media.resources = []
+    video_media.taken_at = datetime(2024, 6, 20, 10, 0, 0, tzinfo=timezone.utc)
+    video_media.location = None
+    video_media.accessibility_caption = None
 
-    mock_profile.get_posts.return_value = iter([video_post])
-    mock_profile_cls.from_username.return_value = mock_profile
+    mock_client = mock_client_cls.return_value
+    mock_client.user_id_from_username.return_value = "12345"
+    mock_client.user_medias_gql.return_value = [video_media]
 
     collector = InstagramCollector(settings)
     posts = collector.collect_posts("lilmiquela", max_posts=1)
 
     assert len(posts) == 1
     post = posts[0]
-    assert post.post_type == "video"
+    assert post.post_type == "reel"
     assert post.view_count == 500000
-    assert post.duration_seconds == 30
+    assert post.duration_seconds == 30.0
     assert "video.mp4" in post.media_urls[0]
+    assert post.platform_metadata["product_type"] == "clips"
 
 
-@patch("influencer_analytics.collectors.instagram.time")
-@patch("influencer_analytics.collectors.instagram.Profile")
-@patch("influencer_analytics.collectors.instagram.Instaloader")
+@patch("influencer_analytics.collectors.instagram.Client")
 def test_collect_carousel_post(
-    mock_loader_cls: MagicMock,
-    mock_profile_cls: MagicMock,
-    mock_time: MagicMock,
+    mock_client_cls: MagicMock,
     settings: Settings,
-    mock_profile: MagicMock,
 ) -> None:
-    carousel_post = MagicMock()
-    carousel_post.mediaid = 11111
-    carousel_post.shortcode = "CAR789"
-    carousel_post.caption = "Swipe for more"
-    carousel_post.is_video = False
-    carousel_post.typename = "GraphSidecar"
-    carousel_post.likes = 30000
-    carousel_post.comments = 800
-    carousel_post.url = "https://example.com/slide1.jpg"
-    carousel_post.date_utc = datetime(2024, 7, 1, 12, 0, 0, tzinfo=timezone.utc)
-    carousel_post.location = None
-    carousel_post.accessibility_caption = None
-    carousel_post.video_view_count = None
-    carousel_post.video_duration = None
+    resource1 = MagicMock()
+    resource1.video_url = None
+    resource1.thumbnail_url = "https://example.com/slide1.jpg"
 
-    mock_profile.get_posts.return_value = iter([carousel_post])
-    mock_profile_cls.from_username.return_value = mock_profile
+    resource2 = MagicMock()
+    resource2.video_url = None
+    resource2.thumbnail_url = "https://example.com/slide2.jpg"
+
+    carousel_media = MagicMock()
+    carousel_media.pk = "11111"
+    carousel_media.code = "CAR789"
+    carousel_media.caption_text = "Swipe for more"
+    carousel_media.media_type = 8
+    carousel_media.product_type = "feed"
+    carousel_media.like_count = 30000
+    carousel_media.comment_count = 800
+    carousel_media.view_count = None
+    carousel_media.video_url = None
+    carousel_media.video_duration = None
+    carousel_media.thumbnail_url = "https://example.com/slide1.jpg"
+    carousel_media.resources = [resource1, resource2]
+    carousel_media.taken_at = datetime(2024, 7, 1, 12, 0, 0, tzinfo=timezone.utc)
+    carousel_media.location = None
+    carousel_media.accessibility_caption = None
+
+    mock_client = mock_client_cls.return_value
+    mock_client.user_id_from_username.return_value = "12345"
+    mock_client.user_medias_gql.return_value = [carousel_media]
 
     collector = InstagramCollector(settings)
     posts = collector.collect_posts("lilmiquela", max_posts=1)
 
     assert posts[0].post_type == "carousel"
+    assert len(posts[0].media_urls) == 2
+
+
+@patch("influencer_analytics.collectors.instagram.Client")
+def test_proxy_configured(mock_client_cls: MagicMock) -> None:
+    proxy_url = "http://user:pass@proxy.example.com:8080"
+    proxy_settings = Settings(
+        ig_username="", ig_password="", ig_proxy_url=proxy_url
+    )
+
+    InstagramCollector(proxy_settings)
+
+    mock_client_cls.return_value.set_proxy.assert_called_once_with(proxy_url)
+
+
+@patch("influencer_analytics.collectors.instagram.Client")
+def test_no_proxy_by_default(mock_client_cls: MagicMock) -> None:
+    no_proxy_settings = Settings(ig_username="", ig_password="")
+
+    InstagramCollector(no_proxy_settings)
+
+    mock_client_cls.return_value.set_proxy.assert_not_called()
+
+
+@patch("influencer_analytics.collectors.instagram.Client")
+def test_rate_limit_sets_flag(mock_client_cls: MagicMock, settings: Settings) -> None:
+    from instagrapi.exceptions import PleaseWaitFewMinutes
+
+    mock_client = mock_client_cls.return_value
+    mock_client.user_info_by_username.side_effect = PleaseWaitFewMinutes()
+
+    collector = InstagramCollector(settings)
+
+    with pytest.raises(RuntimeError, match="rate limited"):
+        collector.collect_account_info("lilmiquela")
+
+    assert collector.is_rate_limited is True
 
 
 def test_frozen_dataclass() -> None:
@@ -189,7 +228,7 @@ def test_frozen_dataclass() -> None:
         share_count=None,
         view_count=None,
         save_count=None,
-        posted_at=datetime.utcnow(),
+        posted_at=datetime.now(tz=timezone.utc),
         media_urls=("url",),
         duration_seconds=None,
     )

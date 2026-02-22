@@ -23,7 +23,7 @@ TARGET_ACCOUNTS: dict[str, list[str]] = {
         "magazineluiza", "lilmiquela",
     ],
     "tiktok": [
-        "lilmiquela", "noonoouri", "fit_aitana", "_luna.rayne_",
+        "lilmiquela", "fitaitana", "_luna.rayne_",
     ],
     "instagram": [
         "magazineluiza", "lilmiquela", "fit_aitana",

@@ -30,3 +30,13 @@ def test_custom_settings() -> None:
     assert settings.db_port == 5433
     assert settings.max_posts_per_collection == 50
     assert settings.spacy_model == "en_core_web_lg"
+
+
+def test_proxy_settings_default() -> None:
+    settings = Settings()
+    assert settings.ig_proxy_url == ""
+
+
+def test_proxy_settings_custom() -> None:
+    settings = Settings(ig_proxy_url="socks5://user:pass@proxy.example.com:1080")
+    assert settings.ig_proxy_url == "socks5://user:pass@proxy.example.com:1080"
