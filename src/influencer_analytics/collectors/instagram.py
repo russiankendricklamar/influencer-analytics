@@ -1,5 +1,7 @@
+import json
 import re
 import time
+from pathlib import Path
 from typing import Sequence
 
 import structlog
@@ -8,6 +10,8 @@ from instagrapi.exceptions import (
     ClientThrottledError,
     PleaseWaitFewMinutes,
 )
+from requests.exceptions import RetryError
+from urllib3.exceptions import MaxRetryError
 
 from influencer_analytics.collectors.base import (
     BaseCollector,
@@ -17,6 +21,8 @@ from influencer_analytics.collectors.base import (
 from influencer_analytics.config import Settings
 
 logger = structlog.get_logger()
+
+_SESSION_FILE = Path(__file__).resolve().parent.parent.parent.parent / ".ig_session.json"
 
 
 class InstagramCollector(BaseCollector):
@@ -32,19 +38,56 @@ class InstagramCollector(BaseCollector):
                 proxy=settings.ig_proxy_url.split("@")[-1],
             )
 
-        if settings.ig_username and settings.ig_password:
+        self._login(settings)
+
+    def _login(self, settings: Settings) -> None:
+        if not settings.ig_username or not settings.ig_password:
+            return
+
+        # Try loading saved session first
+        if _SESSION_FILE.exists():
             try:
+                self._client.load_settings(_SESSION_FILE)
                 self._client.login(settings.ig_username, settings.ig_password)
-                logger.info("instagram_login_success", username=settings.ig_username)
-            except Exception as e:
-                logger.warning("instagram_login_failed", error=str(e))
+                self._client.get_timeline_feed()  # verify session is valid
+                logger.info("instagram_session_restored", username=settings.ig_username)
+                return
+            except Exception:
+                logger.info("instagram_session_expired_relogin")
+                _SESSION_FILE.unlink(missing_ok=True)
+                self._client = Client(delay_range=[2, 5])
+                if settings.ig_proxy_url:
+                    self._client.set_proxy(settings.ig_proxy_url)
+
+        # Fresh login with optional TOTP 2FA
+        try:
+            totp_code = ""
+            if settings.ig_totp_seed:
+                import pyotp
+                clean_seed = settings.ig_totp_seed.replace(" ", "")
+                totp_code = pyotp.TOTP(clean_seed).now()
+                logger.info("instagram_2fa_code_generated")
+
+            self._client.login(
+                settings.ig_username,
+                settings.ig_password,
+                verification_code=totp_code if totp_code else "",
+            )
+            self._client.dump_settings(_SESSION_FILE)
+            logger.info("instagram_login_success", username=settings.ig_username)
+        except Exception as e:
+            logger.warning("instagram_login_failed", error=str(e))
 
     @property
     def is_rate_limited(self) -> bool:
         return self._rate_limited
 
     def _is_rate_limit_error(self, error: Exception) -> bool:
-        return isinstance(error, (ClientThrottledError, PleaseWaitFewMinutes))
+        if isinstance(error, (ClientThrottledError, PleaseWaitFewMinutes, RetryError, MaxRetryError)):
+            return True
+        if "429" in str(error) or "too many" in str(error).lower():
+            return True
+        return False
 
     def collect_account_info(self, username: str) -> CollectedAccount:
         if self._rate_limited:
@@ -52,10 +95,16 @@ class InstagramCollector(BaseCollector):
 
         try:
             user = self._client.user_info_by_username(username)
-        except (ClientThrottledError, PleaseWaitFewMinutes) as e:
+        except (ClientThrottledError, PleaseWaitFewMinutes, RetryError, MaxRetryError) as e:
             self._rate_limited = True
-            logger.error("instagram_rate_limited", username=username)
+            logger.error("instagram_rate_limited", username=username, error=str(e))
             raise RuntimeError("Instagram rate limited, skipping remaining accounts") from e
+        except Exception as e:
+            if self._is_rate_limit_error(e):
+                self._rate_limited = True
+                logger.error("instagram_rate_limited", username=username, error=str(e))
+                raise RuntimeError("Instagram rate limited, skipping remaining accounts") from e
+            raise
 
         return CollectedAccount(
             platform="instagram",
@@ -81,16 +130,20 @@ class InstagramCollector(BaseCollector):
             logger.warning("instagram_skipping_rate_limited", username=username)
             return []
 
-        ig_max = min(max_posts, self._settings.ig_max_posts)
+        ig_max = max_posts
 
         try:
             user_id = self._client.user_id_from_username(username)
             medias = self._client.user_medias_gql(user_id, amount=ig_max)
-        except (ClientThrottledError, PleaseWaitFewMinutes):
+        except (ClientThrottledError, PleaseWaitFewMinutes, RetryError, MaxRetryError):
             self._rate_limited = True
             logger.error("instagram_rate_limited_on_posts", username=username)
             return []
         except Exception as e:
+            if self._is_rate_limit_error(e):
+                self._rate_limited = True
+                logger.error("instagram_rate_limited_on_posts", username=username)
+                return []
             logger.error("instagram_posts_failed", username=username, error=str(e))
             return []
 
@@ -164,20 +217,22 @@ class InstagramCollector(BaseCollector):
 
         is_video = media_type == 2
 
+        duration = media.video_duration if is_video else None  # type: ignore[union-attr]
+
         return CollectedPost(
             platform_post_id=str(media.pk),  # type: ignore[union-attr]
             post_type=post_type,
             caption=caption,
             hashtags=hashtags,
             mentions=mentions,
-            like_count=media.like_count,  # type: ignore[union-attr]
-            comment_count=media.comment_count,  # type: ignore[union-attr]
+            like_count=media.like_count or 0,  # type: ignore[union-attr]
+            comment_count=media.comment_count or 0,  # type: ignore[union-attr]
             share_count=None,
-            view_count=media.view_count if is_video else None,  # type: ignore[union-attr]
+            view_count=(media.view_count or 0) if is_video else None,  # type: ignore[union-attr]
             save_count=None,
             posted_at=media.taken_at,  # type: ignore[union-attr]
             media_urls=tuple(media_urls) if media_urls else ("",),
-            duration_seconds=media.video_duration if is_video else None,  # type: ignore[union-attr]
+            duration_seconds=int(duration) if duration else None,
             platform_metadata={
                 "shortcode": media.code,  # type: ignore[union-attr]
                 "location": media.location.name if media.location else None,  # type: ignore[union-attr]

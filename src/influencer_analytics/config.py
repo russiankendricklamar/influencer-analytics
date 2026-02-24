@@ -38,19 +38,22 @@ class Settings(BaseSettings):
     # Instagram (optional credentials for Instagrapi)
     ig_username: str = ""
     ig_password: str = ""
+    ig_totp_seed: str = ""
 
     # Collection settings (general)
-    max_posts_per_collection: int = 30
+    max_posts_per_collection: int = 0
     collection_delay_seconds: float = 3.0
     pause_between_accounts_seconds: float = 15.0
 
-    # Instagram-specific (stricter limits)
+    # Instagram-specific
     ig_delay_seconds: float = 15.0
-    ig_max_posts: int = 12
     ig_pause_between_accounts: float = 120.0
 
     # Instagram proxy (HTTP/HTTPS or SOCKS5 URL)
     ig_proxy_url: str = ""
+
+    # Own account username (for personal analytics / gap analysis)
+    own_tiktok_username: str = ""
 
     # ML settings
     clip_model_name: str = "openai/clip-vit-base-patch32"

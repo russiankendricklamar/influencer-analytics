@@ -6,11 +6,10 @@ def test_default_settings() -> None:
     assert settings.db_host == "localhost"
     assert settings.db_port == 5432
     assert settings.db_name == "influencer_analytics"
-    assert settings.max_posts_per_collection == 30
+    assert settings.max_posts_per_collection == 0
     assert settings.collection_delay_seconds == 3.0
     assert settings.pause_between_accounts_seconds == 15.0
     assert settings.ig_delay_seconds == 15.0
-    assert settings.ig_max_posts == 12
     assert settings.ig_pause_between_accounts == 120.0
 
 

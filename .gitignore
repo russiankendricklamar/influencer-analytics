@@ -19,6 +19,7 @@ venv/
 
 # Environment
 .env
+.ig_session.json
 
 # Data
 data/media/

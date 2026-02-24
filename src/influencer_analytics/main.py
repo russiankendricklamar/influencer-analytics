@@ -95,7 +95,8 @@ def strategy(platform: str) -> None:
 
 @cli.command()
 @click.option("--platform", "-p", multiple=True, help="Platforms to run")
-def full(platform: tuple[str, ...]) -> None:
+@click.option("--max-posts", "-n", default=None, type=int, help="Max posts per account")
+def full(platform: tuple[str, ...], max_posts: int | None) -> None:
     """Run full pipeline: collect -> analyze -> predict -> strategy."""
     from influencer_analytics.pipeline.orchestrator import PipelineOrchestrator
 
@@ -103,6 +104,7 @@ def full(platform: tuple[str, ...]) -> None:
     orchestrator = PipelineOrchestrator(settings)
     result = orchestrator.run_full_pipeline(
         platforms=list(platform) if platform else None,
+        max_posts=max_posts,
     )
     click.echo(json.dumps(result, indent=2, default=str))
 

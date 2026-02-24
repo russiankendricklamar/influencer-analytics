@@ -84,17 +84,20 @@ class PostRepository:
     def get_posts_dataframe(self, platform: str | None = None) -> pd.DataFrame:
         from influencer_analytics.db.models import Account
 
-        stmt = select(Post).join(Account)
+        stmt = select(Post, Account.username, Account.platform, Account.follower_count).join(Account)
         if platform:
             stmt = stmt.where(Account.platform == platform)
         stmt = stmt.order_by(Post.posted_at)
 
-        posts = self._session.execute(stmt).scalars().all()
+        rows = self._session.execute(stmt).all()
 
         records = [
             {
                 "id": str(p.id),
                 "account_id": str(p.account_id),
+                "username": username,
+                "platform": plat,
+                "follower_count": fc,
                 "platform_post_id": p.platform_post_id,
                 "post_type": p.post_type,
                 "caption": p.caption,
@@ -109,7 +112,7 @@ class PostRepository:
                 "posted_at": p.posted_at,
                 "duration_seconds": p.duration_seconds,
             }
-            for p in posts
+            for p, username, plat, fc in rows
         ]
 
         return pd.DataFrame(records)

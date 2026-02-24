@@ -75,18 +75,36 @@ class TikTokCollector(BaseCollector):
     def collect_posts(
         self, username: str, max_posts: int = 100
     ) -> Sequence[CollectedPost]:
+        cmd = [
+            "yt-dlp",
+            "--dump-json",
+            "--no-download",
+            f"https://www.tiktok.com/@{username}",
+        ]
+        timeout = 600
+
+        stdout = ""
         try:
             result = subprocess.run(
-                [
-                    "yt-dlp",
-                    "--dump-json",
-                    "--playlist-items", f"1-{max_posts}",
-                    "--no-download",
-                    f"https://www.tiktok.com/@{username}",
-                ],
+                cmd,
                 capture_output=True,
                 text=True,
-                timeout=300,
+                timeout=timeout,
+            )
+            stdout = result.stdout or ""
+            if result.returncode != 0 and not stdout.strip():
+                logger.warning(
+                    "tiktok_ytdlp_nonzero_exit",
+                    username=username,
+                    stderr=(result.stderr or "")[:200],
+                )
+                return []
+        except subprocess.TimeoutExpired as e:
+            stdout = (e.stdout or b"").decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
+            logger.warning(
+                "tiktok_ytdlp_timeout_partial",
+                username=username,
+                timeout_seconds=timeout,
             )
         except Exception as e:
             logger.error("tiktok_ytdlp_failed", username=username, error=str(e))
@@ -94,15 +112,7 @@ class TikTokCollector(BaseCollector):
 
         posts: list[CollectedPost] = []
 
-        if result.returncode != 0:
-            logger.warning(
-                "tiktok_ytdlp_nonzero_exit",
-                username=username,
-                stderr=result.stderr[:200] if result.stderr else "",
-            )
-            return []
-
-        for line in result.stdout.strip().split("\n"):
+        for line in stdout.strip().split("\n"):
             if not line.strip():
                 continue
             try:

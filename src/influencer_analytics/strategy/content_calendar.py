@@ -24,9 +24,13 @@ class ContentCalendarGenerator:
             return []
 
         default_topics = [
-            "lifestyle showcase", "fashion look", "behind-the-scenes",
-            "Q&A / interaction", "trending audio / challenge",
-            "product collaboration", "personal story",
+            "лайфстайл / повседневность",
+            "модный образ / стиль",
+            "закулисье / за кадром",
+            "Q&A / общение с аудиторией",
+            "трендовый звук / челлендж",
+            "коллаборация / продукт",
+            "личная история / мысли",
         ]
         topic_pool = topics or default_topics
 
@@ -53,7 +57,7 @@ class ContentCalendarGenerator:
                 content_type=content_type,
                 suggested_topic=topic,
                 hashtag_set=hashtag_subset,
-                caption_hint=f"Create a {content_type} about {topic}",
+                caption_hint=f"Создайте {content_type} на тему: {topic}",
             )
             slots.append(slot)
 

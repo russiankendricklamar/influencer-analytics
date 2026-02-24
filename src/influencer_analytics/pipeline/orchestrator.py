@@ -3,7 +3,6 @@ from datetime import datetime
 
 import structlog
 
-from influencer_analytics.analyzers.engagement.metrics import calculate_engagement
 from influencer_analytics.analyzers.nlp.emoji_analyzer import EmojiAnalyzer
 from influencer_analytics.analyzers.nlp.sentiment import SentimentAnalyzer
 from influencer_analytics.collectors.base import CollectedPost
@@ -23,11 +22,12 @@ TARGET_ACCOUNTS: dict[str, list[str]] = {
         "magazineluiza", "lilmiquela",
     ],
     "tiktok": [
-        "lilmiquela", "fitaitana", "_luna.rayne_",
+        "lilmiquela", "_luna.rayne_",
+        "imma.gram", "miazelu",
+        "roomie.ro", "ari_n3ko",
     ],
     "instagram": [
-        "magazineluiza", "lilmiquela", "fit_aitana",
-        "imma.gram", "rozy.gram", "noonoouri", "_luna.rayne_",
+        "_luna.rayne_",
     ],
 }
 
@@ -36,6 +36,35 @@ class PipelineOrchestrator:
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
         self._collectors: dict = {}
+
+    @staticmethod
+    def _calc_engagement_rate(
+        post: CollectedPost,
+        account: object,
+        platform: str,
+    ) -> float | None:
+        """Calculate engagement rate.
+
+        For platforms with follower data (YouTube, Instagram) use
+        follower-based engagement. For TikTok use view-based engagement
+        since yt-dlp cannot retrieve follower counts.
+        """
+        likes = post.like_count or 0
+        comments = post.comment_count or 0
+        shares = post.share_count or 0
+
+        total = likes + comments + shares
+
+        follower_count = getattr(account, "follower_count", 0) or 0
+        if follower_count > 0:
+            return total / follower_count
+
+        # TikTok fallback: view-based engagement
+        views = post.view_count or 0
+        if platform == "tiktok" and views > 0:
+            return total / views
+
+        return None
 
     def _get_collector(self, platform: str):
         if platform not in self._collectors:
@@ -58,7 +87,8 @@ class PipelineOrchestrator:
         max_posts: int | None = None,
     ) -> dict:
         platforms = platforms or list(TARGET_ACCOUNTS.keys())
-        max_posts = max_posts or self._settings.max_posts_per_collection
+        if not max_posts:
+            max_posts = self._settings.max_posts_per_collection or 10_000
         results: dict[str, str | int] = {}
 
         for platform in platforms:
@@ -102,22 +132,31 @@ class PipelineOrchestrator:
                     post_repo = PostRepository(session)
 
                     account_info = collector.collect_account_info(username)
-                    account = account_repo.upsert(account_info)
+
+                    # Determine account_type: own or competitor
+                    account_type = "competitor"
+                    if (
+                        platform == "tiktok"
+                        and self._settings.own_tiktok_username
+                        and username == self._settings.own_tiktok_username
+                    ):
+                        account_type = "own"
+
+                    account = account_repo.upsert(account_info, account_type=account_type)
+
+                    # Fetch TikTok profile stats (follower_count, etc.)
+                    if platform == "tiktok":
+                        self._update_tiktok_profile(session, account, username)
 
                     posts = collector.collect_posts(username, max_posts=max_posts)
 
                     for post in posts:
                         db_post = post_repo.upsert(account.id, post)
-                        if account.follower_count and account.follower_count > 0:
-                            er = calculate_engagement(
-                                likes=post.like_count,
-                                comments=post.comment_count,
-                                shares=post.share_count,
-                                saves=post.save_count,
-                                views=post.view_count,
-                                followers=account.follower_count,
-                            )
-                            db_post.engagement_rate = er.engagement_rate
+                        engagement_rate = self._calc_engagement_rate(
+                            post, account, platform,
+                        )
+                        if engagement_rate is not None:
+                            db_post.engagement_rate = engagement_rate
                             session.commit()
 
                     run.status = "success"
@@ -147,6 +186,25 @@ class PipelineOrchestrator:
                 time.sleep(pause)
 
         return results
+
+    @staticmethod
+    def _update_tiktok_profile(session, account, username: str) -> None:
+        """Fetch TikTok profile stats and update account in DB."""
+        try:
+            from influencer_analytics.collectors.tiktok_profile import get_profile_stats
+            stats = get_profile_stats(username)
+            if stats and stats.get("follower_count", 0) > 0:
+                account.follower_count = stats["follower_count"]
+                account.following_count = stats.get("following_count") or account.following_count
+                account.post_count = stats.get("video_count") or account.post_count
+                session.commit()
+                logger.info(
+                    "tiktok_profile_updated",
+                    username=username,
+                    follower_count=stats["follower_count"],
+                )
+        except Exception as e:
+            logger.warning("tiktok_profile_update_failed", username=username, error=str(e))
 
     def run_analysis(self) -> dict:
         session = get_session()
@@ -233,24 +291,48 @@ class PipelineOrchestrator:
     def run_full_pipeline(
         self,
         platforms: list[str] | None = None,
+        max_posts: int | None = None,
     ) -> dict:
         results: dict = {}
 
         logger.info("pipeline_started")
 
-        results["collection"] = self.run_collection(platforms=platforms)
-        results["analysis"] = self.run_analysis()
-        results["prediction"] = self.run_prediction()
+        results["collection"] = self.run_collection(
+            platforms=platforms, max_posts=max_posts,
+        )
 
-        strategy = self.run_strategy()
-        results["strategy"] = {
-            "platform": strategy.target_platform,
-            "n_recommendations": len(strategy.recommendations),
-            "recommendations": [
-                {"title": r.title, "confidence": r.confidence}
-                for r in strategy.recommendations
-            ],
-        }
+        try:
+            results["analysis"] = self.run_analysis()
+        except Exception as e:
+            logger.error("analysis_step_failed", error=str(e))
+            results["analysis"] = {"error": str(e)}
+
+        try:
+            results["prediction"] = self.run_prediction()
+        except Exception as e:
+            logger.error("prediction_step_failed", error=str(e))
+            results["prediction"] = {"error": str(e)}
+
+        try:
+            strategy_platforms = platforms or list(TARGET_ACCOUNTS.keys())
+            strategies: dict = {}
+            for plat in strategy_platforms:
+                try:
+                    strategy = self.run_strategy(platform=plat)
+                    strategies[plat] = {
+                        "n_recommendations": len(strategy.recommendations),
+                        "recommendations": [
+                            {"title": r.title, "confidence": r.confidence}
+                            for r in strategy.recommendations
+                        ],
+                    }
+                except Exception as e:
+                    logger.error("strategy_platform_failed", platform=plat, error=str(e))
+                    strategies[plat] = {"error": str(e)}
+            results["strategy"] = strategies
+        except Exception as e:
+            logger.error("strategy_step_failed", error=str(e))
+            results["strategy"] = {"error": str(e)}
 
         logger.info("pipeline_completed", results=results)
         return results
