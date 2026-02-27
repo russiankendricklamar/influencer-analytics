@@ -3,21 +3,12 @@
 import json
 import re
 
-import requests
+from curl_cffi import requests as curl_requests
 import structlog
 
 logger = structlog.get_logger()
 
 _PROFILE_URL = "https://www.tiktok.com/@{username}"
-
-_HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) "
-        "Chrome/120.0.0.0 Safari/537.36"
-    ),
-    "Accept-Language": "en-US,en;q=0.9",
-}
 
 
 def get_profile_stats(username: str) -> dict:
@@ -26,7 +17,7 @@ def get_profile_stats(username: str) -> dict:
     url = _PROFILE_URL.format(username=username)
 
     try:
-        resp = requests.get(url, headers=_HEADERS, timeout=30)
+        resp = curl_requests.get(url, impersonate="chrome", timeout=30)
         resp.raise_for_status()
     except Exception as exc:
         logger.warning("tiktok_profile_fetch_failed", username=username, error=str(exc))

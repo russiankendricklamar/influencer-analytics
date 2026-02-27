@@ -75,39 +75,11 @@ class TikTokCollector(BaseCollector):
     def collect_posts(
         self, username: str, max_posts: int = 100
     ) -> Sequence[CollectedPost]:
-        cmd = [
-            "yt-dlp",
-            "--dump-json",
-            "--no-download",
-            f"https://www.tiktok.com/@{username}",
-        ]
+        url = f"https://www.tiktok.com/@{username}"
         timeout = 600
 
-        stdout = ""
-        try:
-            result = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                timeout=timeout,
-            )
-            stdout = result.stdout or ""
-            if result.returncode != 0 and not stdout.strip():
-                logger.warning(
-                    "tiktok_ytdlp_nonzero_exit",
-                    username=username,
-                    stderr=(result.stderr or "")[:200],
-                )
-                return []
-        except subprocess.TimeoutExpired as e:
-            stdout = (e.stdout or b"").decode(errors="replace") if isinstance(e.stdout, bytes) else (e.stdout or "")
-            logger.warning(
-                "tiktok_ytdlp_timeout_partial",
-                username=username,
-                timeout_seconds=timeout,
-            )
-        except Exception as e:
-            logger.error("tiktok_ytdlp_failed", username=username, error=str(e))
+        stdout = self._run_ytdlp(username, url, timeout)
+        if stdout is None:
             return []
 
         posts: list[CollectedPost] = []
@@ -128,6 +100,54 @@ class TikTokCollector(BaseCollector):
             posts_collected=len(posts),
         )
         return posts
+
+    @staticmethod
+    def _run_ytdlp(username: str, url: str, timeout: int) -> str | None:
+        """Run yt-dlp with retry: first plain, then with --impersonate on SSL failure."""
+        cmd_base = ["yt-dlp", "--dump-json", "--no-download", url]
+        cmd_impersonate = [
+            "yt-dlp", "--dump-json", "--no-download",
+            "--impersonate", "chrome",
+            url,
+        ]
+
+        for attempt, cmd in enumerate([cmd_base, cmd_impersonate]):
+            try:
+                result = subprocess.run(
+                    cmd,
+                    capture_output=True,
+                    text=True,
+                    timeout=timeout,
+                )
+                stdout = result.stdout or ""
+                if result.returncode == 0 and stdout.strip():
+                    return stdout
+                if result.returncode != 0 and not stdout.strip():
+                    stderr = (result.stderr or "")[:200]
+                    is_ssl = "SSL" in stderr or "ssl" in stderr
+                    if is_ssl and attempt == 0:
+                        logger.info(
+                            "tiktok_ytdlp_ssl_retry",
+                            username=username,
+                        )
+                        continue
+                    logger.warning(
+                        "tiktok_ytdlp_nonzero_exit",
+                        username=username,
+                        stderr=stderr,
+                    )
+                    return None
+                return stdout
+            except subprocess.TimeoutExpired as e:
+                raw = e.stdout
+                if isinstance(raw, bytes):
+                    return raw.decode(errors="replace")
+                return raw or ""
+            except Exception as e:
+                logger.error("tiktok_ytdlp_failed", username=username, error=str(e))
+                return None
+
+        return None
 
     @staticmethod
     def _extract_post(data: dict) -> CollectedPost:

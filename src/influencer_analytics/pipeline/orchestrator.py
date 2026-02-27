@@ -18,17 +18,23 @@ logger = structlog.get_logger()
 
 # Order matters: least risky APIs first, Instagram (scraping) last
 TARGET_ACCOUNTS: dict[str, list[str]] = {
-    "youtube": [
-        "magazineluiza", "lilmiquela",
-    ],
+    # "youtube": [
+    #     "magazineluiza", "lilmiquela", "kessie.x5",
+    # ],
     "tiktok": [
-        "lilmiquela", "_luna.rayne_",
-        "imma.gram", "miazelu",
+        "charlidamelio", "_luna.rayne_",
+        "addisonre", "domelipa",
         "roomie.ro", "ari_n3ko",
+        "brookemonk", "kaylamalec",
+        "jesskeo", "rachellldaguanno",
+        "icryatwork", "hydrationceo",
+        "theglownarrative", "gabxxrielle",
+        "kessie.x5",
     ],
-    "instagram": [
-        "_luna.rayne_",
-    ],
+    # "instagram": [
+    #     "_luna.rayne_",
+    #     "kessssssie",
+    # ],
 }
 
 
@@ -139,6 +145,12 @@ class PipelineOrchestrator:
                         platform == "tiktok"
                         and self._settings.own_tiktok_username
                         and username == self._settings.own_tiktok_username
+                    ):
+                        account_type = "own"
+                    elif (
+                        platform == "instagram"
+                        and self._settings.own_ig_username
+                        and username == self._settings.own_ig_username
                     ):
                         account_type = "own"
 
