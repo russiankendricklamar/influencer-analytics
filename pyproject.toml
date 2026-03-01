@@ -52,6 +52,12 @@ plotly = "^5.18"
 # Scheduler
 apscheduler = "^3.10"
 
+# Cloud storage
+boto3 = "^1.34"
+
+# Explainability
+shap = "^0.45"
+
 # Utils
 joblib = "^1.3"
 curl-cffi = "^0.13"

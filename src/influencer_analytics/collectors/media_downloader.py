@@ -4,6 +4,7 @@ import requests
 import structlog
 
 from influencer_analytics.config import Settings
+from influencer_analytics.storage import StorageBackend
 
 logger = structlog.get_logger()
 
@@ -11,6 +12,7 @@ logger = structlog.get_logger()
 class MediaDownloader:
     def __init__(self, settings: Settings) -> None:
         self._base_dir = settings.project_root / settings.media_dir
+        self._storage = StorageBackend(settings)
 
     def download(
         self,
@@ -38,14 +40,18 @@ class MediaDownloader:
                 for chunk in response.iter_content(chunk_size=8192):
                     f.write(chunk)
 
+            # Upload to S3 if configured, otherwise returns local path
+            s3_key = f"media/{platform}/{username}/{filename}"
+            result_path = self._storage.upload_file(str(target_path), s3_key)
+
             logger.info(
                 "media_downloaded",
                 platform=platform,
                 username=username,
                 post_id=post_id,
-                path=str(target_path),
+                path=result_path,
             )
-            return str(target_path)
+            return result_path
 
         except Exception as e:
             logger.error(

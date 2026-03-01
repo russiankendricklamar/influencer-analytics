@@ -23,6 +23,35 @@ class TikTokCollector(BaseCollector):
         self._settings = settings
 
     def collect_account_info(self, username: str) -> CollectedAccount:
+        follower_count = 0
+        following_count = 0
+        post_count = 0
+
+        # Fetch channel-level stats via --dump-single-json
+        try:
+            channel_result = subprocess.run(
+                [
+                    "yt-dlp",
+                    "--dump-single-json",
+                    f"https://www.tiktok.com/@{username}",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            if channel_result.returncode == 0 and channel_result.stdout.strip():
+                channel_data = json.loads(channel_result.stdout.strip())
+                follower_count = channel_data.get("channel_follower_count", 0) or 0
+                following_count = channel_data.get("channel_following_count", 0) or 0
+                post_count = channel_data.get("playlist_count", 0) or 0
+                logger.info(
+                    "tiktok_channel_stats_fetched",
+                    username=username,
+                    follower_count=follower_count,
+                )
+        except Exception as e:
+            logger.warning("tiktok_channel_stats_failed", username=username, error=str(e))
+
         try:
             result = subprocess.run(
                 [
@@ -41,16 +70,16 @@ class TikTokCollector(BaseCollector):
                     platform="tiktok",
                     username=username,
                     display_name=data.get("uploader", username),
-                    follower_count=0,
-                    following_count=0,
-                    post_count=0,
+                    follower_count=follower_count,
+                    following_count=following_count,
+                    post_count=post_count,
                     bio="",
                     profile_url=f"https://www.tiktok.com/@{username}",
                     avatar_url="",
                     platform_metadata={
                         "source": "yt-dlp",
                         "uploader_id": data.get("uploader_id"),
-                        "account_stats_available": False,
+                        "account_stats_available": follower_count > 0,
                     },
                 )
         except Exception as e:
@@ -60,15 +89,15 @@ class TikTokCollector(BaseCollector):
             platform="tiktok",
             username=username,
             display_name=username,
-            follower_count=0,
-            following_count=0,
-            post_count=0,
+            follower_count=follower_count,
+            following_count=following_count,
+            post_count=post_count,
             bio="",
             profile_url=f"https://www.tiktok.com/@{username}",
             avatar_url="",
             platform_metadata={
                 "source": "fallback",
-                "account_stats_available": False,
+                "account_stats_available": follower_count > 0,
             },
         )
 
@@ -155,13 +184,27 @@ class TikTokCollector(BaseCollector):
         hashtags = tuple(re.findall(r"#(\w+)", desc))
         mentions = tuple(re.findall(r"@(\w+)", desc))
 
-        upload_date = data.get("upload_date", "")
-        if upload_date:
-            posted_at = datetime.strptime(upload_date, "%Y%m%d").replace(
-                tzinfo=timezone.utc
-            )
+        # 1.1: Prefer unix timestamp for precise posted_at
+        ts = data.get("timestamp")
+        if ts and isinstance(ts, (int, float)):
+            posted_at = datetime.fromtimestamp(ts, tz=timezone.utc)
         else:
-            posted_at = datetime.now(tz=timezone.utc)
+            upload_date = data.get("upload_date", "")
+            if upload_date:
+                posted_at = datetime.strptime(upload_date, "%Y%m%d").replace(
+                    hour=12, tzinfo=timezone.utc
+                )
+            else:
+                posted_at = datetime.now(tz=timezone.utc)
+
+        # 1.3: Extract save_count from bookmark_count or collect_count
+        save_count = data.get("bookmark_count") or data.get("collect_count")
+        if save_count is not None:
+            save_count = int(save_count)
+
+        # 1.4: Extended platform_metadata
+        height = data.get("height", 1) or 1
+        width = data.get("width", 0) or 0
 
         return CollectedPost(
             platform_post_id=str(data.get("id", "")),
@@ -173,7 +216,7 @@ class TikTokCollector(BaseCollector):
             comment_count=data.get("comment_count", 0) or 0,
             share_count=data.get("repost_count", 0) or 0,
             view_count=data.get("view_count", 0) or 0,
-            save_count=None,
+            save_count=save_count,
             posted_at=posted_at,
             media_urls=(data.get("url", ""),),
             duration_seconds=data.get("duration"),
@@ -182,5 +225,10 @@ class TikTokCollector(BaseCollector):
                 "track": data.get("track"),
                 "artist": data.get("artist"),
                 "uploader_id": data.get("uploader_id"),
+                "music_id": data.get("music_id") or data.get("track_id"),
+                "music_title": data.get("track"),
+                "music_author": data.get("artist"),
+                "is_duet": data.get("is_duet", False),
+                "video_ratio": width / height,
             },
         )

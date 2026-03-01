@@ -49,11 +49,23 @@ class Settings(BaseSettings):
     ig_delay_seconds: float = 15.0
     ig_pause_between_accounts: float = 120.0
 
+    # Instagram rate-limit resilience
+    ig_max_retries: int = 3
+    ig_cooldown_seconds: float = 300.0
+    ig_backoff_base: float = 2.0
+
     # Instagram proxy (HTTP/HTTPS or SOCKS5 URL)
     ig_proxy_url: str = ""
 
-    # Own account username (for personal analytics / gap analysis)
+    # Own account usernames (for personal analytics / gap analysis)
     own_tiktok_username: str = ""
+    own_ig_username: str = ""
+
+    # S3-compatible storage (optional — falls back to local FS if empty)
+    s3_endpoint_url: str = ""
+    s3_bucket: str = "influencer-analytics"
+    s3_access_key: str = ""
+    s3_secret_key: str = ""
 
     # ML settings
     clip_model_name: str = "openai/clip-vit-base-patch32"
