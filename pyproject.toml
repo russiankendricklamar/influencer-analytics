@@ -58,6 +58,9 @@ boto3 = "^1.34"
 # Explainability
 shap = "^0.45"
 
+# Hyperparameter tuning
+optuna = "^3.5"
+
 # Utils
 joblib = "^1.3"
 curl-cffi = "^0.13"

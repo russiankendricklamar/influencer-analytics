@@ -40,13 +40,14 @@ def analyze() -> None:
 
 
 @cli.command()
-def predict() -> None:
+@click.option("--tune", is_flag=True, default=False, help="Run Optuna hyperparameter tuning")
+def predict(tune: bool) -> None:
     """Train engagement prediction model."""
     from influencer_analytics.pipeline.orchestrator import PipelineOrchestrator
 
     settings = get_settings()
     orchestrator = PipelineOrchestrator(settings)
-    result = orchestrator.run_prediction()
+    result = orchestrator.run_prediction(tune=tune)
     click.echo(json.dumps(result, indent=2, default=str))
 
 

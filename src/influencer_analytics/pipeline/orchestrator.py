@@ -32,7 +32,7 @@ TARGET_ACCOUNTS: dict[str, list[str]] = {
         "viola_taxz", "noelchristin111",
         "millane", "shaana_violeta",
         "dasha__shamarina", "kkamaaaaa",
-        "lunavale0128"
+        "lunavale0128",
         "kessie.x5",
     ],
     # "instagram": [
@@ -271,23 +271,30 @@ class PipelineOrchestrator:
         finally:
             session.close()
 
-    def run_prediction(self) -> dict:
+    def run_prediction(self, tune: bool = False) -> dict:
         from influencer_analytics.analyzers.engagement.feature_engineering import FeatureEngineer
         from influencer_analytics.analyzers.engagement.predictor import EngagementPredictor
 
         session = get_session()
         try:
             feature_engineer = FeatureEngineer()
-            df = feature_engineer.build_feature_matrix(session)
+            df, pca = feature_engineer.build_feature_matrix(session)
 
             if df.empty:
                 return {"error": "No data available for training"}
 
             predictor = EngagementPredictor()
-            results = predictor.train(df)
+            if tune:
+                results = predictor.tune_and_train(df)
+            else:
+                results = predictor.train(df)
 
-            model_path = self._settings.project_root / self._settings.models_dir / "engagement_model.joblib"
-            predictor.save(model_path)
+            model_path = (
+                self._settings.project_root
+                / self._settings.models_dir
+                / "engagement_model.joblib"
+            )
+            predictor.save(model_path, pca=pca)
 
             return results
         finally:
