@@ -11,6 +11,9 @@ def test_default_settings() -> None:
     assert settings.pause_between_accounts_seconds == 15.0
     assert settings.ig_delay_seconds == 15.0
     assert settings.ig_pause_between_accounts == 120.0
+    assert settings.ig_max_retries == 3
+    assert settings.ig_cooldown_seconds == 300.0
+    assert settings.ig_backoff_base == 2.0
 
 
 def test_database_url() -> None:

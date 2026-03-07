@@ -22,13 +22,17 @@ TARGET_ACCOUNTS: dict[str, list[str]] = {
     #     "magazineluiza", "lilmiquela", "kessie.x5",
     # ],
     "tiktok": [
-        "charlidamelio", "_luna.rayne_",
-        "addisonre", "domelipa",
+        "addisonre", "gabxxrielle",
+        "theglownarrative", "_luna.rayne_",
         "roomie.ro", "ari_n3ko",
-        "brookemonk", "kaylamalec",
-        "jesskeo", "rachellldaguanno",
-        "icryatwork", "hydrationceo",
-        "theglownarrative", "gabxxrielle",
+        "brookemonk_", "icryatwork",
+        "rachellldaguanno", "jesskeo",
+        "eliana.kalogeras", "kaylamalecc",
+        "domelipa", "xkarentorresx",
+        "viola_taxz", "noelchristin111",
+        "millane", "shaana_violeta",
+        "dasha__shamarina", "kkamaaaaa",
+        "lunavale0128"
         "kessie.x5",
     ],
     # "instagram": [

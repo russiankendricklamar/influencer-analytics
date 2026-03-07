@@ -1,15 +1,18 @@
-import json
+import random
 import re
 import time
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Sequence
+from typing import TypeVar
 
 import structlog
 from instagrapi import Client
 from instagrapi.exceptions import (
+    ChallengeRequired,
     ClientThrottledError,
     PleaseWaitFewMinutes,
 )
+from instagrapi.mixins.challenge import ChallengeChoice
 from requests.exceptions import RetryError
 from urllib3.exceptions import MaxRetryError
 
@@ -24,12 +27,19 @@ logger = structlog.get_logger()
 
 _SESSION_FILE = Path(__file__).resolve().parent.parent.parent.parent / ".ig_session.json"
 
+_T = TypeVar("_T")
+
+_RATE_LIMIT_ERRORS = (ClientThrottledError, PleaseWaitFewMinutes, RetryError, MaxRetryError)
+
 
 class InstagramCollector(BaseCollector):
     def __init__(self, settings: Settings) -> None:
         self._settings = settings
-        self._rate_limited = False
-        self._client = Client(delay_range=[2, 5])
+        self._rate_limited_until: float = 0.0
+
+        base = settings.ig_delay_seconds
+        self._client = Client(delay_range=[int(base * 0.5), int(base * 1.5)])
+        self._client.challenge_code_handler = self._challenge_handler
 
         if settings.ig_proxy_url:
             self._client.set_proxy(settings.ig_proxy_url)
@@ -40,26 +50,40 @@ class InstagramCollector(BaseCollector):
 
         self._login(settings)
 
+    @staticmethod
+    def _challenge_handler(username: str, choice: ChallengeChoice) -> str:
+        if choice == ChallengeChoice.SMS:
+            logger.info("instagram_challenge_requested", type="SMS", username=username)
+            code = input(f"Enter Instagram SMS code for {username}: ")
+        elif choice == ChallengeChoice.EMAIL:
+            logger.info("instagram_challenge_requested", type="EMAIL", username=username)
+            code = input(f"Enter Instagram email code for {username}: ")
+        else:
+            logger.warning("instagram_challenge_unknown", choice=str(choice))
+            return ""
+        return code.strip()
+
     def _login(self, settings: Settings) -> None:
         if not settings.ig_username or not settings.ig_password:
             return
 
-        # Try loading saved session first
         if _SESSION_FILE.exists():
             try:
                 self._client.load_settings(_SESSION_FILE)
                 self._client.login(settings.ig_username, settings.ig_password)
-                self._client.get_timeline_feed()  # verify session is valid
+                if not self._client.user_id:
+                    raise Exception("Session cookie invalid")
                 logger.info("instagram_session_restored", username=settings.ig_username)
                 return
             except Exception:
                 logger.info("instagram_session_expired_relogin")
                 _SESSION_FILE.unlink(missing_ok=True)
-                self._client = Client(delay_range=[2, 5])
+                base = settings.ig_delay_seconds
+                self._client = Client(delay_range=[int(base * 0.5), int(base * 1.5)])
+                self._client.challenge_code_handler = self._challenge_handler
                 if settings.ig_proxy_url:
                     self._client.set_proxy(settings.ig_proxy_url)
 
-        # Fresh login with optional TOTP 2FA
         try:
             totp_code = ""
             if settings.ig_totp_seed:
@@ -75,35 +99,85 @@ class InstagramCollector(BaseCollector):
             )
             self._client.dump_settings(_SESSION_FILE)
             logger.info("instagram_login_success", username=settings.ig_username)
+        except ChallengeRequired as e:
+            logger.warning("instagram_challenge_failed", error=str(e))
         except Exception as e:
             logger.warning("instagram_login_failed", error=str(e))
 
     @property
     def is_rate_limited(self) -> bool:
-        return self._rate_limited
+        if self._rate_limited_until <= 0.0:
+            return False
+        if time.monotonic() >= self._rate_limited_until:
+            logger.info("instagram_cooldown_expired")
+            self._rate_limited_until = 0.0
+            return False
+        return True
+
+    def _enter_cooldown(self) -> None:
+        self._rate_limited_until = time.monotonic() + self._settings.ig_cooldown_seconds
+        logger.warning(
+            "instagram_entering_cooldown",
+            cooldown_seconds=self._settings.ig_cooldown_seconds,
+        )
 
     def _is_rate_limit_error(self, error: Exception) -> bool:
-        if isinstance(error, (ClientThrottledError, PleaseWaitFewMinutes, RetryError, MaxRetryError)):
+        if isinstance(error, _RATE_LIMIT_ERRORS):
             return True
-        if "429" in str(error) or "too many" in str(error).lower():
+        error_str = str(error).lower()
+        if "429" in error_str or "too many" in error_str:
             return True
         return False
 
+    def _call_with_retry(self, fn: Callable[..., _T], *args: object, **kwargs: object) -> _T:
+        max_retries = self._settings.ig_max_retries
+        base_delay = self._settings.ig_delay_seconds
+        backoff_base = self._settings.ig_backoff_base
+
+        for attempt in range(max_retries + 1):
+            try:
+                return fn(*args, **kwargs)
+            except Exception as exc:
+                if not self._is_rate_limit_error(exc):
+                    raise
+
+                if attempt == max_retries:
+                    logger.error(
+                        "instagram_retries_exhausted",
+                        attempts=max_retries + 1,
+                        error=str(exc),
+                    )
+                    self._enter_cooldown()
+                    raise
+
+                delay = base_delay * (backoff_base ** attempt)
+                jitter = random.uniform(0, delay * 0.3)
+                total_delay = delay + jitter
+
+                logger.warning(
+                    "instagram_rate_limited_retrying",
+                    attempt=attempt + 1,
+                    max_retries=max_retries,
+                    delay_seconds=round(total_delay, 1),
+                    error=str(exc),
+                )
+                time.sleep(total_delay)
+
+        raise RuntimeError("Retry loop exited unexpectedly")
+
     def collect_account_info(self, username: str) -> CollectedAccount:
-        if self._rate_limited:
+        if self.is_rate_limited:
             raise RuntimeError("Instagram rate limited — skipping")
 
         try:
-            user = self._client.user_info_by_username(username)
-        except (ClientThrottledError, PleaseWaitFewMinutes, RetryError, MaxRetryError) as e:
-            self._rate_limited = True
-            logger.error("instagram_rate_limited", username=username, error=str(e))
-            raise RuntimeError("Instagram rate limited, skipping remaining accounts") from e
-        except Exception as e:
-            if self._is_rate_limit_error(e):
-                self._rate_limited = True
-                logger.error("instagram_rate_limited", username=username, error=str(e))
-                raise RuntimeError("Instagram rate limited, skipping remaining accounts") from e
+            user = self._call_with_retry(
+                self._client.user_info_by_username, username,
+            )
+        except Exception as exc:
+            if self._is_rate_limit_error(exc):
+                raise RuntimeError(
+                    "Instagram rate limited, skipping remaining accounts",
+                ) from exc
             raise
 
         return CollectedAccount(
@@ -124,27 +198,24 @@ class InstagramCollector(BaseCollector):
         )
 
     def collect_posts(
-        self, username: str, max_posts: int = 100
+        self, username: str, max_posts: int = 100,
     ) -> Sequence[CollectedPost]:
-        if self._rate_limited:
+        if self.is_rate_limited:
             logger.warning("instagram_skipping_rate_limited", username=username)
             return []
 
-        ig_max = max_posts
-
         try:
-            user_id = self._client.user_id_from_username(username)
-            medias = self._client.user_medias_gql(user_id, amount=ig_max)
-        except (ClientThrottledError, PleaseWaitFewMinutes, RetryError, MaxRetryError):
-            self._rate_limited = True
-            logger.error("instagram_rate_limited_on_posts", username=username)
-            return []
-        except Exception as e:
-            if self._is_rate_limit_error(e):
-                self._rate_limited = True
+            user_id = self._call_with_retry(
+                self._client.user_id_from_username, username,
+            )
+            medias = self._call_with_retry(
+                self._client.user_medias_gql, user_id, amount=max_posts,
+            )
+        except Exception as exc:
+            if self._is_rate_limit_error(exc):
                 logger.error("instagram_rate_limited_on_posts", username=username)
                 return []
-            logger.error("instagram_posts_failed", username=username, error=str(e))
+            logger.error("instagram_posts_failed", username=username, error=str(exc))
             return []
 
         posts: list[CollectedPost] = []
@@ -162,9 +233,9 @@ class InstagramCollector(BaseCollector):
                     index=i,
                     total=len(posts),
                 )
-            except Exception as e:
-                if self._is_rate_limit_error(e):
-                    self._rate_limited = True
+            except Exception as exc:
+                if self._is_rate_limit_error(exc):
+                    self._enter_cooldown()
                     logger.error(
                         "instagram_rate_limited_during_posts",
                         username=username,
@@ -177,7 +248,7 @@ class InstagramCollector(BaseCollector):
                     platform="instagram",
                     username=username,
                     code=getattr(media, "code", "unknown"),
-                    error=str(e),
+                    error=str(exc),
                 )
 
         logger.info(

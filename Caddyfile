@@ -1,0 +1,39 @@
+# ── Option A: IP-only (no SSL) — use this initially ──
+# To add basic auth, run: docker compose exec caddy caddy hash-password
+# Then uncomment and replace the hash below.
+:80 {
+    header {
+        X-Frame-Options "DENY"
+        X-Content-Type-Options "nosniff"
+        X-XSS-Protection "1; mode=block"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        Permissions-Policy "camera=(), microphone=(), geolocation=()"
+        -Server
+    }
+
+    # Uncomment for basic auth (generate hash: docker compose exec caddy caddy hash-password)
+    # basicauth /* {
+    #     admin <PASTE_BCRYPT_HASH_HERE>
+    # }
+
+    reverse_proxy dashboard:8501
+}
+
+# ── Option B: Domain with auto-SSL (uncomment when you have a domain) ──
+# your-domain.duckdns.org {
+#     header {
+#         X-Frame-Options "DENY"
+#         X-Content-Type-Options "nosniff"
+#         X-XSS-Protection "1; mode=block"
+#         Referrer-Policy "strict-origin-when-cross-origin"
+#         Permissions-Policy "camera=(), microphone=(), geolocation=()"
+#         Strict-Transport-Security "max-age=31536000; includeSubDomains"
+#         -Server
+#     }
+#
+#     basicauth /* {
+#         admin <PASTE_BCRYPT_HASH_HERE>
+#     }
+#
+#     reverse_proxy dashboard:8501
+# }

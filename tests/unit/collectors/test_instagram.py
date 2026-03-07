@@ -1,4 +1,5 @@
-from datetime import datetime, timezone
+import time
+from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -9,7 +10,14 @@ from influencer_analytics.config import Settings
 
 @pytest.fixture()
 def settings() -> Settings:
-    return Settings(ig_username="", ig_password="", collection_delay_seconds=0)
+    return Settings(
+        ig_username="",
+        ig_password="",
+        collection_delay_seconds=0,
+        ig_delay_seconds=0.01,
+        ig_max_retries=2,
+        ig_cooldown_seconds=0.01,
+    )
 
 
 @pytest.fixture()
@@ -44,7 +52,7 @@ def mock_image_media() -> MagicMock:
     media.video_duration = None
     media.thumbnail_url = "https://example.com/photo.jpg"
     media.resources = []
-    media.taken_at = datetime(2024, 6, 15, 14, 30, 0, tzinfo=timezone.utc)
+    media.taken_at = datetime(2024, 6, 15, 14, 30, 0, tzinfo=UTC)
     media.location = None
     media.accessibility_caption = "Photo of a woman"
     return media
@@ -117,7 +125,7 @@ def test_collect_video_post(
     video_media.video_duration = 30.0
     video_media.thumbnail_url = "https://example.com/thumb.jpg"
     video_media.resources = []
-    video_media.taken_at = datetime(2024, 6, 20, 10, 0, 0, tzinfo=timezone.utc)
+    video_media.taken_at = datetime(2024, 6, 20, 10, 0, 0, tzinfo=UTC)
     video_media.location = None
     video_media.accessibility_caption = None
 
@@ -163,7 +171,7 @@ def test_collect_carousel_post(
     carousel_media.video_duration = None
     carousel_media.thumbnail_url = "https://example.com/slide1.jpg"
     carousel_media.resources = [resource1, resource2]
-    carousel_media.taken_at = datetime(2024, 7, 1, 12, 0, 0, tzinfo=timezone.utc)
+    carousel_media.taken_at = datetime(2024, 7, 1, 12, 0, 0, tzinfo=UTC)
     carousel_media.location = None
     carousel_media.accessibility_caption = None
 
@@ -182,7 +190,7 @@ def test_collect_carousel_post(
 def test_proxy_configured(mock_client_cls: MagicMock) -> None:
     proxy_url = "http://user:pass@proxy.example.com:8080"
     proxy_settings = Settings(
-        ig_username="", ig_password="", ig_proxy_url=proxy_url
+        ig_username="", ig_password="", ig_proxy_url=proxy_url,
     )
 
     InstagramCollector(proxy_settings)
@@ -228,10 +236,116 @@ def test_frozen_dataclass() -> None:
         share_count=None,
         view_count=None,
         save_count=None,
-        posted_at=datetime.now(tz=timezone.utc),
+        posted_at=datetime.now(tz=UTC),
         media_urls=("url",),
         duration_seconds=None,
     )
 
     with pytest.raises(AttributeError):
         post.like_count = 200  # type: ignore[misc]
+
+
+# --- New tests for retry/cooldown/challenge ---
+
+
+@patch("influencer_analytics.collectors.instagram.Client")
+def test_retry_succeeds_on_second_attempt(
+    mock_client_cls: MagicMock,
+    settings: Settings,
+    mock_user: MagicMock,
+) -> None:
+    from instagrapi.exceptions import PleaseWaitFewMinutes
+
+    mock_client = mock_client_cls.return_value
+    mock_client.user_info_by_username.side_effect = [
+        PleaseWaitFewMinutes(),
+        mock_user,
+    ]
+
+    collector = InstagramCollector(settings)
+    account = collector.collect_account_info("lilmiquela")
+
+    assert account.username == "lilmiquela"
+    assert collector.is_rate_limited is False
+    assert mock_client.user_info_by_username.call_count == 2
+
+
+@patch("influencer_analytics.collectors.instagram.Client")
+def test_cooldown_expires(mock_client_cls: MagicMock) -> None:
+    from instagrapi.exceptions import PleaseWaitFewMinutes
+
+    fast_settings = Settings(
+        ig_username="",
+        ig_password="",
+        ig_delay_seconds=0.01,
+        ig_max_retries=0,
+        ig_cooldown_seconds=0.05,
+    )
+
+    mock_client = mock_client_cls.return_value
+    mock_client.user_info_by_username.side_effect = PleaseWaitFewMinutes()
+
+    collector = InstagramCollector(fast_settings)
+
+    with pytest.raises(RuntimeError):
+        collector.collect_account_info("test")
+
+    assert collector.is_rate_limited is True
+
+    time.sleep(0.06)
+
+    assert collector.is_rate_limited is False
+
+
+@patch("influencer_analytics.collectors.instagram.Client")
+def test_collect_posts_retries(
+    mock_client_cls: MagicMock,
+    settings: Settings,
+    mock_image_media: MagicMock,
+) -> None:
+    from instagrapi.exceptions import ClientThrottledError
+
+    mock_client = mock_client_cls.return_value
+    mock_client.user_id_from_username.side_effect = [
+        ClientThrottledError(),
+        "12345",
+    ]
+    mock_client.user_medias_gql.return_value = [mock_image_media]
+
+    collector = InstagramCollector(settings)
+    posts = collector.collect_posts("lilmiquela", max_posts=10)
+
+    assert len(posts) == 1
+    assert mock_client.user_id_from_username.call_count == 2
+
+
+@patch("influencer_analytics.collectors.instagram._SESSION_FILE")
+@patch("influencer_analytics.collectors.instagram.Client")
+def test_session_validation_no_timeline_feed(
+    mock_client_cls: MagicMock,
+    mock_session_file: MagicMock,
+) -> None:
+    mock_session_file.exists.return_value = True
+    mock_client = mock_client_cls.return_value
+    mock_client.user_id = 12345
+
+    settings = Settings(
+        ig_username="user",
+        ig_password="pass",
+        ig_delay_seconds=0.01,
+    )
+    InstagramCollector(settings)
+
+    mock_client.get_timeline_feed.assert_not_called()
+
+
+@patch("influencer_analytics.collectors.instagram.Client")
+def test_challenge_handler_assigned(
+    mock_client_cls: MagicMock,
+    settings: Settings,
+) -> None:
+    mock_client = mock_client_cls.return_value
+
+    InstagramCollector(settings)
+
+    assert mock_client.challenge_code_handler is not None
