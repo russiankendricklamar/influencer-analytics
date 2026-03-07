@@ -1,9 +1,7 @@
 import streamlit as st
 
 from influencer_analytics.config import get_settings
-from influencer_analytics.db.engine import get_session
-from influencer_analytics.db.repositories.analysis_repo import AnalysisRepository
-from influencer_analytics.db.repositories.post_repo import PostRepository
+from influencer_analytics.dashboard.data import load_analyses, load_posts
 from influencer_analytics.i18n import CATEGORY_MAP, RU
 from influencer_analytics.strategy.content_calendar import ContentCalendarGenerator
 from influencer_analytics.strategy.generator import StrategyGenerator
@@ -20,11 +18,18 @@ def render() -> None:
     platform = st.session_state.platform
     st.title(RU["strategy_title"].format(platform=platform.upper()))
 
-    session = get_session()
-    try:
+    class _RestPostRepo:
+        def get_posts_dataframe(self, platform=None):
+            return load_posts(platform)
+
+    class _RestAnalysisRepo:
+        def get_analyses_dataframe(self, platform=None):
+            return load_analyses(platform)
+
+    if True:
         generator = StrategyGenerator(
-            post_repo=PostRepository(session),
-            analysis_repo=AnalysisRepository(session),
+            post_repo=_RestPostRepo(),
+            analysis_repo=_RestAnalysisRepo(),
         )
 
         strategy = generator.generate(platform=platform)
@@ -123,8 +128,6 @@ def render() -> None:
             if cg.get("median_length"):
                 st.write(RU["median_caption_len"].format(n=cg["median_length"]))
 
-    finally:
-        session.close()
 
 
 render()

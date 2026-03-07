@@ -2,9 +2,7 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-from influencer_analytics.db.engine import get_session
-from influencer_analytics.db.repositories.analysis_repo import AnalysisRepository
-from influencer_analytics.db.repositories.post_repo import PostRepository
+from influencer_analytics.dashboard.data import load_analyses, load_posts
 from influencer_analytics.i18n import RU
 
 
@@ -12,13 +10,10 @@ def render() -> None:
     platform = st.session_state.platform
     st.title(RU["content_title"].format(platform=platform.upper()))
 
-    session = get_session()
-    try:
-        post_repo = PostRepository(session)
-        analysis_repo = AnalysisRepository(session)
+    posts_df = load_posts(platform=platform)
+    analyses_df = load_analyses(platform=platform)
 
-        posts_df = post_repo.get_posts_dataframe(platform=platform)
-        analyses_df = analysis_repo.get_analyses_dataframe(platform=platform)
+    if True:
 
         if posts_df.empty:
             st.warning(RU["no_data"].format(platform=platform))
@@ -136,8 +131,6 @@ def render() -> None:
         else:
             st.info(RU["no_hashtag_data"])
 
-    finally:
-        session.close()
 
 
 render()

@@ -18,13 +18,20 @@ class Settings(BaseSettings):
     db_name: str = "influencer_analytics"
     db_user: str = "postgres"
     db_password: str = ""
+    db_sslmode: str = ""
+    database_url_override: str = ""
 
     @property
     def database_url(self) -> str:
-        return (
+        if self.database_url_override:
+            return self.database_url_override
+        url = (
             f"postgresql://{quote_plus(self.db_user)}:{quote_plus(self.db_password)}"
             f"@{self.db_host}:{self.db_port}/{self.db_name}"
         )
+        if self.db_sslmode:
+            url += f"?sslmode={self.db_sslmode}"
+        return url
 
     # Paths
     project_root: Path = Field(
@@ -67,6 +74,10 @@ class Settings(BaseSettings):
     s3_bucket: str = "influencer-analytics"
     s3_access_key: str = ""
     s3_secret_key: str = ""
+
+    # Supabase REST API (dashboard reads)
+    supabase_url: str = ""
+    supabase_anon_key: str = ""
 
     # ML settings
     clip_model_name: str = "openai/clip-vit-base-patch32"

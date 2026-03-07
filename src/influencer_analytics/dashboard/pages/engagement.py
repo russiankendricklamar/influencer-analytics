@@ -2,8 +2,7 @@ import pandas as pd
 import plotly.express as px
 import streamlit as st
 
-from influencer_analytics.db.engine import get_session
-from influencer_analytics.db.repositories.post_repo import PostRepository
+from influencer_analytics.dashboard.data import load_posts
 from influencer_analytics.i18n import RU
 
 
@@ -11,11 +10,9 @@ def render() -> None:
     platform = st.session_state.platform
     st.title(RU["engagement_title"].format(platform=platform.upper()))
 
-    session = get_session()
-    try:
-        post_repo = PostRepository(session)
-        df = post_repo.get_posts_dataframe(platform=platform)
+    df = load_posts(platform=platform)
 
+    if True:
         if df.empty:
             st.warning(RU["no_data"].format(platform=platform))
             return
@@ -131,8 +128,6 @@ def render() -> None:
             top["caption"] = top["caption"].str[:100]
         st.dataframe(top, use_container_width=True, hide_index=True)
 
-    finally:
-        session.close()
 
 
 render()

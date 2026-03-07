@@ -4,11 +4,8 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from influencer_analytics.config import get_settings
-from influencer_analytics.db.engine import get_session
-from influencer_analytics.db.repositories.account_repo import AccountRepository
-from influencer_analytics.db.repositories.post_repo import PostRepository
+from influencer_analytics.dashboard.data import load_accounts, load_comparison, load_posts
 from influencer_analytics.i18n import RU
-from influencer_analytics.strategy.comparator import AccountComparator
 
 METRIC_LABELS = {
     "avg_engagement_rate": "Средний ER",
@@ -34,13 +31,11 @@ def render() -> None:
         st.warning(RU["no_own_account"])
         return
 
-    session = get_session()
-    try:
-        account_repo = AccountRepository(session)
-        post_repo = PostRepository(session)
-        comparator = AccountComparator(session)
+    accounts_df = load_accounts(platform=platform)
+    acct_row = accounts_df[accounts_df["username"] == own_username]
+    account = acct_row.iloc[0] if not acct_row.empty else None
 
-        account = account_repo.find_by_platform_username(platform, own_username)
+    if True:
 
         # ── Карточка профиля ──
         st.subheader(RU["profile_card"])
@@ -57,7 +52,8 @@ def render() -> None:
 
         # ── Gap Analysis ──
         st.subheader(RU["gap_analysis"])
-        gaps = comparator.gap_analysis(own_username, platform)
+        comparison = load_comparison(platform)
+        gaps = _gap_analysis(comparison, own_username)
 
         if "error" in gaps:
             st.info(gaps["error"])
@@ -81,7 +77,7 @@ def render() -> None:
         st.divider()
 
         # ── ER тренд ──
-        df = post_repo.get_posts_dataframe(platform=platform)
+        df = load_posts(platform=platform)
         own_df = df[df["username"] == own_username].copy()
 
         if not own_df.empty:
@@ -146,8 +142,30 @@ def render() -> None:
         else:
             st.info(f"Нет постов @{own_username}. Запустите сбор данных.")
 
-    finally:
-        session.close()
+
+
+def _gap_analysis(comparison, own_username):
+    if comparison.empty:
+        return {"error": "Нет данных для сравнения"}
+    own_data = comparison[comparison["username"] == own_username]
+    competitors = comparison[comparison["username"] != own_username]
+    if own_data.empty:
+        return {"error": f"Аккаунт @{own_username} не найден"}
+    if competitors.empty:
+        return {"error": "Нет данных по конкурентам"}
+    own_row = own_data.iloc[0]
+    comp_avg = competitors.mean(numeric_only=True)
+    metrics = ["avg_engagement_rate", "avg_likes", "avg_comments", "avg_views", "avg_shares", "total_posts"]
+    gaps = {}
+    for m in metrics:
+        own_val = own_row.get(m, 0) or 0
+        comp_val = comp_avg.get(m, 0) or 0
+        gap_pct = round((own_val / comp_val - 1) * 100, 1) if comp_val > 0 else 0
+        sorted_df = comparison.sort_values(m, ascending=False).reset_index(drop=True)
+        pos = sorted_df[sorted_df["username"] == own_username].index
+        rank = int(pos[0]) + 1 if len(pos) > 0 else 1
+        gaps[m] = {"your_value": round(float(own_val), 4), "competitor_avg": round(float(comp_val), 4), "gap_percent": gap_pct, "rank": rank, "total_accounts": len(comparison)}
+    return gaps
 
 
 render()

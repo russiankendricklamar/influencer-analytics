@@ -2,8 +2,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-from influencer_analytics.db.engine import get_session
-from influencer_analytics.db.repositories.post_repo import PostRepository
+from influencer_analytics.dashboard.data import load_posts
 from influencer_analytics.i18n import RU
 
 
@@ -11,10 +10,9 @@ def render() -> None:
     platform = st.session_state.platform
     st.title(RU["overview_title"].format(platform=platform.upper()))
 
-    session = get_session()
-    try:
-        post_repo = PostRepository(session)
-        df = post_repo.get_posts_dataframe(platform=platform)
+    df = load_posts(platform=platform)
+
+    if True:
 
         if df.empty:
             st.warning(RU["no_data"].format(platform=platform))
@@ -128,8 +126,6 @@ def render() -> None:
         )
         st.plotly_chart(fig_timeline, use_container_width=True)
 
-    finally:
-        session.close()
 
 
 render()
