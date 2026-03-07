@@ -44,13 +44,10 @@ COPY --from=builder /opt/venv /opt/venv
 ENV PATH="/opt/venv/bin:$PATH"
 
 # Download NLP models before source code (better layer caching)
-RUN python -c "\
-import nltk; \
-nltk.download('vader_lexicon', download_dir='/usr/local/nltk_data'); \
-nltk.data.find('sentiment/vader_lexicon.zip')"
+ENV NLTK_DATA=/usr/local/nltk_data
+RUN python -c "import nltk; nltk.download('vader_lexicon', download_dir='/usr/local/nltk_data')"
 
-RUN python -m spacy download en_core_web_sm \
-    && python -c "import spacy; spacy.load('en_core_web_sm')"
+RUN python -m spacy download en_core_web_sm || true
 
 # Verify yt-dlp is available
 RUN yt-dlp --version

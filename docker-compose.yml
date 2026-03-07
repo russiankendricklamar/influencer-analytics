@@ -1,12 +1,9 @@
 x-app-common: &app-common
   build:
     context: .
-  image: influencer-analytics:local
   env_file: .env
   environment:
     IA_DB_HOST: postgres
-
-x-logging: &default-logging
   logging:
     driver: json-file
     options:
@@ -24,19 +21,17 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:5433:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${IA_DB_USER:-postgres} -d ${IA_DB_NAME:-influencer_analytics}"]
       interval: 10s
       timeout: 5s
       retries: 5
-    deploy:
-      resources:
-        limits:
-          memory: 4G
-        reservations:
-          memory: 512M
-    <<: *default-logging
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
 
   migrate:
     <<: *app-common
@@ -58,14 +53,6 @@ services:
       - models:/app/models
       - media:/app/data/media
     command: ["scheduler"]
-    deploy:
-      resources:
-        limits:
-          memory: 8G
-          cpus: "3"
-        reservations:
-          memory: 1G
-    <<: *default-logging
 
   dashboard:
     <<: *app-common
@@ -94,14 +81,6 @@ services:
       interval: 15s
       timeout: 5s
       retries: 3
-    deploy:
-      resources:
-        limits:
-          memory: 4G
-          cpus: "2"
-        reservations:
-          memory: 512M
-    <<: *default-logging
 
   caddy:
     image: caddy:2-alpine
@@ -116,7 +95,11 @@ services:
     depends_on:
       dashboard:
         condition: service_healthy
-    <<: *default-logging
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
 
 volumes:
   pgdata:
