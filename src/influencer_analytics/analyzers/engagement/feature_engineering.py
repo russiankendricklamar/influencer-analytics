@@ -90,10 +90,15 @@ class FeatureEngineer:
     def __init__(self) -> None:
         self._pca: PCA | None = None
 
-    def build_feature_matrix(self, session: Session) -> tuple[pd.DataFrame, "PCA | None"]:
+    def build_feature_matrix(
+        self, session: Session,
+    ) -> tuple[pd.DataFrame, "PCA | None"]:
         """Build enriched feature matrix.
 
         Returns (DataFrame, fitted PCA object or None).
+        The DataFrame includes a '_platform_raw' metadata column that is NOT
+        a feature — callers should drop it before training but may use it for
+        per-platform splitting.
         """
         stmt = (
             select(Post, PostAnalysis, Account)
@@ -132,6 +137,9 @@ class FeatureEngineer:
             return pd.DataFrame(), None
 
         df = pd.DataFrame(rows)
+
+        # Preserve raw platform for per-platform splitting (not a feature)
+        df["_platform_raw"] = df["platform"]
 
         # CLIP PCA embeddings
         pca = self._add_clip_features(df, embeddings, embedding_indices)

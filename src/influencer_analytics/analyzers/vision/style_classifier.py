@@ -25,9 +25,14 @@ STYLE_LABELS = [
 
 
 class StyleClassifier:
-    def __init__(self, model_name: str = "openai/clip-vit-base-patch32") -> None:
-        self._model = CLIPModel.from_pretrained(model_name)
-        self._processor = CLIPProcessor.from_pretrained(model_name)
+    def __init__(
+        self,
+        model_name: str = "openai/clip-vit-base-patch32",
+        model: CLIPModel | None = None,
+        processor: CLIPProcessor | None = None,
+    ) -> None:
+        self._model = model or CLIPModel.from_pretrained(model_name)
+        self._processor = processor or CLIPProcessor.from_pretrained(model_name)
 
     def classify(self, image_path: str) -> dict:
         image = Image.open(image_path).convert("RGB")

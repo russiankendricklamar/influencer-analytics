@@ -13,33 +13,47 @@ class AccountRepository:
     def __init__(self, session: Session) -> None:
         self._session = session
 
-    def upsert(self, collected: CollectedAccount, account_type: str = "competitor") -> Account:
-        stmt = pg_insert(Account).values(
-            platform=collected.platform,
-            username=collected.username,
-            display_name=collected.display_name,
-            account_type=account_type,
-            follower_count=collected.follower_count,
-            following_count=collected.following_count,
-            post_count=collected.post_count,
-            bio=collected.bio,
-            profile_url=collected.profile_url,
-            platform_metadata=collected.platform_metadata,
-            last_collected_at=datetime.utcnow(),
-        )
+    def upsert(
+        self,
+        collected: CollectedAccount,
+        account_type: str = "competitor",
+        niche: str | None = None,
+    ) -> Account:
+        values = {
+            "platform": collected.platform,
+            "username": collected.username,
+            "display_name": collected.display_name,
+            "account_type": account_type,
+            "follower_count": collected.follower_count,
+            "following_count": collected.following_count,
+            "post_count": collected.post_count,
+            "bio": collected.bio,
+            "profile_url": collected.profile_url,
+            "platform_metadata": collected.platform_metadata,
+            "last_collected_at": datetime.utcnow(),
+        }
+        if niche is not None:
+            values["niche"] = niche
+
+        stmt = pg_insert(Account).values(**values)
+
+        update_set = {
+            "display_name": stmt.excluded.display_name,
+            "follower_count": stmt.excluded.follower_count,
+            "following_count": stmt.excluded.following_count,
+            "post_count": stmt.excluded.post_count,
+            "bio": stmt.excluded.bio,
+            "profile_url": stmt.excluded.profile_url,
+            "platform_metadata": stmt.excluded.platform_metadata,
+            "last_collected_at": stmt.excluded.last_collected_at,
+            "updated_at": datetime.utcnow(),
+        }
+        if niche is not None:
+            update_set["niche"] = stmt.excluded.niche
+
         stmt = stmt.on_conflict_do_update(
             constraint="uq_accounts_platform_username",
-            set_={
-                "display_name": stmt.excluded.display_name,
-                "follower_count": stmt.excluded.follower_count,
-                "following_count": stmt.excluded.following_count,
-                "post_count": stmt.excluded.post_count,
-                "bio": stmt.excluded.bio,
-                "profile_url": stmt.excluded.profile_url,
-                "platform_metadata": stmt.excluded.platform_metadata,
-                "last_collected_at": stmt.excluded.last_collected_at,
-                "updated_at": datetime.utcnow(),
-            },
+            set_=update_set,
         ).returning(Account)
 
         result = self._session.execute(stmt)

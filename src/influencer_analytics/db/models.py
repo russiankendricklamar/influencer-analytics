@@ -51,6 +51,7 @@ class Account(TimestampMixin, Base):
     account_type: Mapped[str] = mapped_column(
         String(20), nullable=False, default="competitor"
     )  # "own" or "competitor"
+    niche: Mapped[str | None] = mapped_column(String(50))
     follower_count: Mapped[int | None] = mapped_column(Integer)
     following_count: Mapped[int | None] = mapped_column(Integer)
     post_count: Mapped[int | None] = mapped_column(Integer)

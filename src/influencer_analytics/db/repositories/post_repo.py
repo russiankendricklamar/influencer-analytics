@@ -81,6 +81,48 @@ class PostRepository:
         )
         return list(self._session.execute(stmt).scalars().all())
 
+    def find_with_missing_nlp(self, limit: int = 500) -> list[Post]:
+        """Find posts that have a PostAnalysis but with missing NLP fields."""
+        from influencer_analytics.db.models import PostAnalysis
+
+        from sqlalchemy import or_
+
+        stmt = (
+            select(Post)
+            .join(PostAnalysis)
+            .where(
+                or_(
+                    PostAnalysis.sentiment_score.is_(None),
+                    PostAnalysis.topics.is_(None),
+                    PostAnalysis.content_category.is_(None),
+                )
+            )
+            .order_by(Post.posted_at.desc())
+            .limit(limit)
+        )
+        return list(self._session.execute(stmt).scalars().all())
+
+    def find_with_missing_visual(self, limit: int = 500) -> list[Post]:
+        """Find posts that have a PostAnalysis but missing any visual field."""
+        from influencer_analytics.db.models import PostAnalysis
+
+        from sqlalchemy import or_
+
+        stmt = (
+            select(Post)
+            .join(PostAnalysis)
+            .where(
+                or_(
+                    PostAnalysis.dominant_colors.is_(None),
+                    PostAnalysis.visual_style.is_(None),
+                    PostAnalysis.image_embedding.is_(None),
+                )
+            )
+            .order_by(Post.posted_at.desc())
+            .limit(limit)
+        )
+        return list(self._session.execute(stmt).scalars().all())
+
     def get_posts_dataframe(self, platform: str | None = None) -> pd.DataFrame:
         from influencer_analytics.db.models import Account
 

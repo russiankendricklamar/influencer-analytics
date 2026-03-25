@@ -35,7 +35,7 @@ class EngagementPredictor:
         if df.empty or target not in df.columns:
             return {"error": "No data available for training"}
 
-        feature_cols = [c for c in df.columns if c != target]
+        feature_cols = [c for c in df.columns if c != target and not c.startswith("_")]
         self._feature_columns = feature_cols
 
         X = df[feature_cols].astype(float)
@@ -105,7 +105,7 @@ class EngagementPredictor:
         if df.empty or target not in df.columns:
             return {"error": "No data available for training"}
 
-        feature_cols = [c for c in df.columns if c != target]
+        feature_cols = [c for c in df.columns if c != target and not c.startswith("_")]
         self._feature_columns = feature_cols
 
         X = df[feature_cols].astype(float)

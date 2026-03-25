@@ -9,6 +9,13 @@ from sqlalchemy.orm import Session
 from influencer_analytics.db.models import PostAnalysis
 
 
+_UPDATABLE_FIELDS = frozenset({
+    "sentiment_score", "sentiment_label", "topics", "caption_length",
+    "emoji_count", "question_count", "cta_detected", "dominant_colors",
+    "visual_style", "image_embedding", "content_category",
+})
+
+
 class AnalysisRepository:
     def __init__(self, session: Session) -> None:
         self._session = session
@@ -49,6 +56,20 @@ class AnalysisRepository:
 
         result = self._session.execute(stmt)
         analysis = result.scalar_one()
+        self._session.commit()
+        return analysis
+
+    def update_fields(self, post_id: uuid.UUID, fields: dict) -> PostAnalysis | None:
+        """Update only specified fields on an existing PostAnalysis."""
+        stmt = select(PostAnalysis).where(PostAnalysis.post_id == post_id)
+        analysis = self._session.execute(stmt).scalar_one_or_none()
+        if analysis is None:
+            return None
+
+        for key, value in fields.items():
+            if key in _UPDATABLE_FIELDS:
+                setattr(analysis, key, value)
+        analysis.analyzed_at = datetime.utcnow()
         self._session.commit()
         return analysis
 
